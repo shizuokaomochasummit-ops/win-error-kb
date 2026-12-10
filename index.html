@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="./manifest.json">
+<title>Winエラー図鑑</title>
+<style>
+  :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --sub: #94a3b8; --accent: #38bdf8; --stop: #f43f5e; --evt: #f59e0b; --border: #334155; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 11px; background: #064e3b; color: #6ee7b7; padding: 3px 8px; border-radius: 99px; }
+  .btn-sync { background: var(--card); color: var(--accent); border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: bold; }
+  input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: #fff; font-size: 16px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  .tabs { display: flex; gap: 8px; margin: 12px 0; }
+  .tab { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--sub); font-weight: bold; font-size: 13px; }
+  .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  .meta { font-size: 12px; color: var(--sub); margin-bottom: 10px; display: flex; justify-content: space-between; }
+  .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 12px; border-left: 4px solid var(--accent); }
+  .card.stop { border-left-color: var(--stop); }
+  .card.evt { border-left-color: var(--evt); }
+  .tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 2px 8px; border-radius: 6px; margin-bottom: 6px; }
+  .stop .tag { background: rgba(244,63,94,0.2); color: #fda4af; }
+  .evt .tag { background: rgba(245,158,11,0.2); color: #fcd34d; }
+  .code { font-size: 17px; font-weight: bold; margin: 2px 0; }
+  .sym { font-size: 12px; color: var(--accent); font-family: monospace; word-break: break-all; margin-bottom: 8px; }
+  .sec { font-size: 12px; color: var(--sub); font-weight: bold; margin-top: 8px; }
+  .txt { font-size: 14px; line-height: 1.5; white-space: pre-line; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Winエラー図鑑 <span class="badge" id="netStatus">OFFLINE READY</span></h1>
+  <button class="btn-sync" onclick="updateKnowledge()">ナレッジ更新</button>
+</div>
+
+<input type="text" id="q" placeholder="コード・ID・原因・対策を検索 (例: 0x7E, 41, ドライバ)" oninput="render()">
+
+<div class="tabs">
+  <button class="tab active" onclick="setFilter('all', this)">すべて</button>
+  <button class="tab" onclick="setFilter('stop', this)">Stopコード</button>
+  <button class="tab" onclick="setFilter('evt', this)">イベントID</button>
+</div>
+
+<div class="meta">
+  <span id="cnt">0 件</span>
+  <span id="verInfo">読込中...</span>
+</div>
+<div id="list"></div>
+
+<script>
+let KB = [];
+let filter = 'all';
+
+function updateNetBadge() {
+  const el = document.getElementById('netStatus');
+  if (navigator.onLine) {
+    el.textContent = 'ONLINE';
+    el.style.background = '#1e3a8a';
+    el.style.color = '#93c5fd';
+  } else {
+    el.textContent = 'OFFLINE';
+    el.style.background = '#064e3b';
+    el.style.color = '#6ee7b7';
+  }
+}
+
+async function loadInitialKnowledge() {
+  try {
+    const res = await fetch('./knowledge.json');
+    if (!res.ok) throw new Error('fetch failed');
+    const data = await res.json();
+    applyData(data);
+  } catch (e) {
+    document.getElementById('verInfo').textContent = 'キャッシュ読込エラー';
+  }
+}
+
+async function updateKnowledge() {
+  if (!navigator.onLine) {
+    alert('現在オフラインです。ネット接続時に「ナレッジ更新」を押してください。');
+    return;
+  }
+  const btn = document.querySelector('.btn-sync');
+  btn.textContent = '更新中...';
+  try {
+    // ブラウザキャッシュを回避して最新JSONを取得
+    const res = await fetch('./knowledge.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('通信エラー');
+    const data = await res.json();
+    applyData(data);
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'REFRESH_CACHE' });
+    }
+    alert('ナレッジを更新しました（バージョン: ' + (data.version || '不明') + '）');
+  } catch (e) {
+    alert('更新に失敗しました。時間をおいて再度お試しください。');
+  } finally {
+    btn.textContent = 'ナレッジ更新';
+  }
+}
+
+function applyData(data) {
+  KB = Array.isArray(data.records) ? data.records : [];
+  document.getElementById('verInfo').textContent = 'Ver: ' + (data.version || '-');
+  render();
+}
+
+function setFilter(f, btn) {
+  filter = f;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+
+function render() {
+  const q = document.getElementById('q').value.toLowerCase().trim();
+  const res = KB.filter(item => {
+    if (filter !== 'all' && item.type !== filter) return false;
+    if (!q) return true;
+    const hay = [item.code, item.symbol, item.title, item.cause, item.fix, ...(item.aliases || [])].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+  document.getElementById('cnt').textContent = res.length + ' 件ヒット';
+  document.getElementById('list').innerHTML = res.map(item => `
+    <div class="card ${item.type}">
+      <span class="tag">${item.type === 'stop' ? 'STOP CODE' : 'EVENT ID'}</span>
+      <div class="code">${item.code}</div>
+      <div class="sym">${item.symbol || ''}</div>
+      <div class="txt"><b>${item.title}</b></div>
+      <div class="sec">■ 原因</div>
+      <div class="txt">${item.cause}</div>
+      <div class="sec">■ 対策</div>
+      <div class="txt">${item.fix}</div>
+    </div>
+  `).join('');
+}
+
+window.addEventListener('online', updateNetBadge);
+window.addEventListener('offline', updateNetBadge);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js');
+}
+updateNetBadge();
+loadInitialKnowledge();
+</script>
+</body>
+</html>
