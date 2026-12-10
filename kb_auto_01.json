@@ -1,13 +1,14 @@
 {
   "version": "2026-12-10",
-  "count": 12,
+  "count": 10,
   "records": [
     {
       "type": "stop",
       "code": "0x0000007E",
       "aliases": [
         "0x7E",
-        "7E"
+        "7E",
+        "0x0000007E"
       ],
       "symbol": "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED",
       "title": "システムスレッドで処理されない例外",
@@ -19,7 +20,8 @@
       "code": "0x0000001E",
       "aliases": [
         "0x1E",
-        "1E"
+        "1E",
+        "0x0000001E"
       ],
       "symbol": "KMODE_EXCEPTION_NOT_HANDLED",
       "title": "カーネルモードで処理されない例外",
@@ -31,7 +33,8 @@
       "code": "0x000000D1",
       "aliases": [
         "0xD1",
-        "D1"
+        "D1",
+        "0x000000D1"
       ],
       "symbol": "DRIVER_IRQL_NOT_LESS_OR_EQUAL",
       "title": "ドライバが不正なIRQLでメモリ参照",
@@ -43,7 +46,8 @@
       "code": "0x0000009F",
       "aliases": [
         "0x9F",
-        "9F"
+        "9F",
+        "0x0000009F"
       ],
       "symbol": "DRIVER_POWER_STATE_FAILURE",
       "title": "電源状態移行時のドライバ応答タイムアウト",
@@ -55,7 +59,8 @@
       "code": "0x0000003B",
       "aliases": [
         "0x3B",
-        "3B"
+        "3B",
+        "0x0000003B"
       ],
       "symbol": "SYSTEM_SERVICE_EXCEPTION",
       "title": "システムサービスでの例外発生",
@@ -117,30 +122,6 @@
       "title": "サービスの起動失敗",
       "cause": "・[MS公式] サービス実行ファイル不在、削除済みソフトの残骸、実行アカウントの権限不足/PW変更",
       "fix": "1. services.msc で失敗サービス名と依存関係を確認\n2. 不要な残骸サービスは sc delete で整理\n3. 実行アカウントのパスワードを再設定"
-    },
-    {
-      "type": "stop",
-      "code": "0x00000050",
-      "aliases": [
-        "0x50",
-        "50"
-      ],
-      "symbol": "PAGE_FAULT_IN_NONPAGED_AREA",
-      "title": "非ページ領域でページフォルト発生",
-      "cause": "・[MS公式] 無効なシステムメモリ参照（ドライバ不具合、NTFSボリューム破損）\n・[メーカーFAQ] メモリ(RAM)物理故障・接触不良、SSD/HDD不良セクタ\n・[実例知見] セキュリティソフトのリアルタイムスキャン競合",
-      "fix": "1. 管理者CMDで chkdsk /f /r と sfc /scannow を実行\n2. Windowsメモリ診断またはMemTest86でRAMを検証\n3. 常駐セキュリティソフトを一時停止して再発確認"
-    },
-    {
-      "type": "stop",
-      "code": "0x00000116",
-      "aliases": [
-        "0x116",
-        "116"
-      ],
-      "symbol": "VIDEO_TDR_FAILURE",
-      "title": "ディスプレイドライバの応答停止と回復失敗",
-      "cause": "・[MS公式] GPUの応答タイムアウトとTDR回復失敗\n・[メーカーFAQ] GPUドライバ破損、冷却不足・熱暴走、補助電源不足\n・[実例知見] マルチモニター環境やハードウェアアクセラレーション干渉",
-      "fix": "1. DDU等でGPUドライバを整理し、メーカーまたはGPU公式最新版を導入\n2. GPUファン・ヒートシンクのホコリ清掃と温度確認\n3. Windows Updateのドライバ自動更新を一時停止して安定版を維持"
     }
   ]
 }

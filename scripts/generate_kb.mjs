@@ -4,7 +4,25 @@ import path from 'node:path';
 const OUT_DIR = '.';
 const CHUNK_SIZE = 500;
 
-// ここに自動生成・拡充したいベースデータを追加可能
+// 試作対象URL（Microsoft / 富士通 / Lenovo の公開ページURLを追加）
+const WEB_SOURCES = [
+  // {
+  //   url: 'https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-code-reference',
+  //   sourceLabel: 'MS公式',
+  //   type: 'stop'
+  // },
+  // {
+  //   url: 'https://www.fmworld.net/cs/azbyclub/qanavi/',
+  //   sourceLabel: '富士通FAQ',
+  //   type: 'stop'
+  // },
+  // {
+  //   url: 'https://support.lenovo.com/',
+  //   sourceLabel: 'Lenovo FAQ',
+  //   type: 'stop'
+  // }
+];
+
 const SEED_RECORDS = [
   {
     type: 'stop',
@@ -14,158 +32,169 @@ const SEED_RECORDS = [
     title: 'システムスレッドで処理されない例外',
     cause: '・[MS公式] 互換性のないデバイスドライバ（GPU/NIC/ストレージ）\n・[MS公式] システムファイル破損、空きディスク容量不足\n・[メーカーFAQ] BIOS古さ、メモリ/SSDの物理故障',
     fix: '1. セーフモードで直近ドライバをロールバック\n2. 管理者CMDで sfc /scannow と DISM を実行\n3. メーカー診断ツールでメモリ・SSDを検査'
-  },
-  {
-    type: 'stop',
-    code: '0x0000001E',
-    aliases: ['0x1E', '1E'],
-    symbol: 'KMODE_EXCEPTION_NOT_HANDLED',
-    title: 'カーネルモードで処理されない例外',
-    cause: '・[MS公式] バグのあるサードパーティ製ドライバ/セキュリティソフト\n・[メーカーFAQ] メモリ(RAM)不良、BIOS/OC設定不整合',
-    fix: '1. 直前に追加したソフト・ドライバ・更新を削除\n2. BIOSをデフォルト設定に戻す\n3. Windowsメモリ診断でRAMをチェック'
-  },
-  {
-    type: 'stop',
-    code: '0x000000D1',
-    aliases: ['0xD1', 'D1'],
-    symbol: 'DRIVER_IRQL_NOT_LESS_OR_EQUAL',
-    title: 'ドライバが不正なIRQLでメモリ参照',
-    cause: '・[MS公式] デバイスドライバの不具合\n・[実例知見] Wi-Fi/LAN/GPU/USBドライバやVPNソフトの干渉',
-    fix: '1. 画面下の原因ファイル名(*.sys)のドライバをメーカー公式最新版へ更新\n2. VPNやセキュリティソフトを一時停止して切り分け'
-  },
-  {
-    type: 'stop',
-    code: '0x0000009F',
-    aliases: ['0x9F', '9F'],
-    symbol: 'DRIVER_POWER_STATE_FAILURE',
-    title: '電源状態移行時のドライバ応答タイムアウト',
-    cause: '・[MS公式] 電源状態移行非対応の古いドライバ\n・[メーカーFAQ] チップセットドライバ不整合、USB給電トラブル、高速スタートアップ相性',
-    fix: '1. 外付けUSB機器・ドックをすべて外して確認\n2. 電源オプションで「高速スタートアップ」を無効化\n3. チップセット・BIOS・GPUドライバを最新化'
-  },
-  {
-    type: 'stop',
-    code: '0x0000003B',
-    aliases: ['0x3B', '3B'],
-    symbol: 'SYSTEM_SERVICE_EXCEPTION',
-    title: 'システムサービスでの例外発生',
-    cause: '・[MS公式] グラフィックドライバの不具合、システムファイル破損\n・[実例知見] オーバーレイ/画面録画/RDP/セキュリティソフトのフック処理',
-    fix: '1. グラフィックドライバをクリーンインストール\n2. sfc /scannow でシステムファイルを修復\n3. アプリのハードウェアアクセラレーションをオフ'
-  },
-  {
-    type: 'stop',
-    code: '0x00000050',
-    aliases: ['0x50', '50'],
-    symbol: 'PAGE_FAULT_IN_NONPAGED_AREA',
-    title: '非ページ領域でページフォルト発生',
-    cause: '・[MS公式] 無効なシステムメモリ参照（ドライバ不具合、NTFSボリューム破損）\n・[メーカーFAQ] メモリ(RAM)物理故障・接触不良、SSD/HDD不良セクタ\n・[実例知見] セキュリティソフトのリアルタイムスキャン競合',
-    fix: '1. 管理者CMDで chkdsk /f /r と sfc /scannow を実行\n2. Windowsメモリ診断またはMemTest86でRAMを検証\n3. 常駐セキュリティソフトを一時停止して再発確認'
-  },
-  {
-    type: 'stop',
-    code: '0x00000116',
-    aliases: ['0x116', '116'],
-    symbol: 'VIDEO_TDR_FAILURE',
-    title: 'ディスプレイドライバの応答停止と回復失敗',
-    cause: '・[MS公式] GPUの応答タイムアウトとTDR回復失敗\n・[メーカーFAQ] GPUドライバ破損、冷却不足・熱暴走、補助電源不足\n・[実例知見] マルチモニター環境やハードウェアアクセラレーション干渉',
-    fix: '1. DDU等でGPUドライバを整理し、メーカーまたはGPU公式最新版を導入\n2. GPUファン・ヒートシンクのホコリ清掃と温度確認\n3. Windows Updateのドライバ自動更新を一時停止して安定版を維持'
-  },
-  {
-    type: 'evt',
-    code: '41',
-    aliases: ['KP41', 'Kernel-Power 41'],
-    symbol: 'Microsoft-Windows-Kernel-Power',
-    title: '予期しないシャットダウン・再起動',
-    cause: '・[MS公式] 強制電源断、停電、電源ユニット(PSU)劣化・電力不足、別BSOD後の再起動\n・[実例知見] 熱暴走、省電力復帰失敗',
-    fix: '1. 詳細タブの BugcheckCode を確認（0以外なら16進変換してBSOD調査）\n2. 電源ケーブル・タップ確認、内部ホコリ清掃\n3. 高速スタートアップを無効化'
-  },
-  {
-    type: 'evt',
-    code: '4625',
-    aliases: ['ログオン失敗'],
-    symbol: 'Microsoft-Windows-Security-Auditing',
-    title: 'アカウントのログオン失敗',
-    cause: '・[MS公式] パスワード/ユーザー名誤り、ロックアウト、期限切れ\n・[実例知見] 資格情報マネージャーの古い認証、外部からの総当たり攻撃',
-    fix: '1. サブ状態確認（0xC000006A=PW誤り / 0xC0000234=ロック中）\n2. 発信元IP確認（不審な外部IPならFWで遮断）\n3. 資格情報マネージャーの古い認証を削除'
-  },
-  {
-    type: 'evt',
-    code: '6008',
-    aliases: ['EventLog 6008'],
-    symbol: 'EventLog',
-    title: '前回のシステムシャットダウンが予期しない終了',
-    cause: '・[MS公式] 停電、電源抜け、フリーズ強制終了、BSOD後の再起動',
-    fix: '1. 直前〜直後の Kernel-Power 41 や BugCheck 1001 とセットで確認\n2. 異常終了時刻と夜間バッチ・Windows Update時間を照合'
-  },
-  {
-    type: 'evt',
-    code: '10016',
-    aliases: ['DCOM'],
-    symbol: 'Microsoft-Windows-DistributedCOM',
-    title: 'DCOMアクセス許可エラー',
-    cause: '・[MS公式] Windows仕様上の意図しないDCOMアクセス試行',
-    fix: '1. [MS公式見解] 原則無視して問題なし（エラー抑止は非推奨）\n2. 調査の邪魔な場合はイベントビューアーのフィルターで除外'
-  },
-  {
-    type: 'evt',
-    code: '7000',
-    aliases: ['サービス起動失敗'],
-    symbol: 'Service Control Manager',
-    title: 'サービスの起動失敗',
-    cause: '・[MS公式] サービス実行ファイル不在、削除済みソフトの残骸、実行アカウントの権限不足/PW変更',
-    fix: '1. services.msc で失敗サービス名と依存関係を確認\n2. 不要な残骸サービスは sc delete で整理\n3. 実行アカウントのパスワードを再設定'
   }
 ];
 
-// 既存 kb_*.json や knowledge.json があれば統合して重複排除
-function loadExistingRecords() {
-  const map = new Map();
-  const candidates = fs.readdirSync(OUT_DIR)
-    .filter(f => f === 'knowledge.json' || /^kb_\d+\.json$/.test(f))
-    .sort();
-
-  for (const file of candidates) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(OUT_DIR, file), 'utf8'));
-      const list = Array.isArray(raw.records) ? raw.records : (Array.isArray(raw) ? raw : []);
-      for (const item of list) {
-        if (!item || !item.code) continue;
-        const key = `${item.type || 'unknown'}:${String(item.code).toUpperCase()}`;
-        if (!map.has(key)) {
-          map.set(key, item);
-        }
-      }
-    } catch {
-      // 読み込み失敗ファイルはスキップ
-    }
+function normalizeCode(rawCode) {
+  const cleaned = String(rawCode || '').trim().toUpperCase();
+  if (/^0X[0-9A-F]{1,8}$/.test(cleaned)) {
+    return `0x${cleaned.slice(2).padStart(8, '0')}`;
   }
-
-  for (const item of SEED_RECORDS) {
-    const key = `${item.type}:${String(item.code).toUpperCase()}`;
-    if (!map.has(key)) {
-      map.set(key, item);
-    }
-  }
-
-  return Array.from(map.values());
+  return cleaned;
 }
 
-function main() {
-  const all = loadExistingRecords();
+function normalizeRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = String(raw.type || '').trim().toLowerCase();
+  const code = normalizeCode(raw.code);
+  const title = String(raw.title || '').trim();
+  if (!type || !code || !title) return null;
+
+  const shortHex = code.replace(/^0X0+/, '0x');
+  const bareHex = shortHex.replace(/^0X/, '');
+  const autoAliases = type === 'stop' ? [shortHex, bareHex] : [];
+
+  return {
+    type,
+    code,
+    aliases: Array.from(new Set([
+      ...(Array.isArray(raw.aliases) ? raw.aliases.map(v => String(v).trim()).filter(Boolean) : []),
+      ...autoAliases
+    ])),
+    symbol: String(raw.symbol || '').trim(),
+    title,
+    cause: String(raw.cause || '').trim(),
+    fix: String(raw.fix || '').trim()
+  };
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function htmlToPlainText(html) {
+  return decodeHtmlEntities(
+    String(html || '')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<\/(p|div|li|tr|h[1-6]|br|pre|code|td|th|dt|dd)>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n');
+}
+
+function extractCandidatesFromText(text, sourceLabel, defaultType = 'stop') {
+  const items = [];
+  const lines = text.split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.length < 6) continue;
+
+    const hexMatch = trimmed.match(/\b0x[0-9a-fA-F]{2,8}\b/);
+    const symMatch = trimmed.match(/\b[A-Z][A-Z0-9_]{4,}\b/);
+
+    if (!hexMatch && !symMatch) continue;
+
+    const code = hexMatch ? normalizeCode(hexMatch[0]) : symMatch[0];
+    const symbol = symMatch ? symMatch[0] : '';
+    const snippet = trimmed.slice(0, 140);
+
+    items.push({
+      type: defaultType,
+      code,
+      aliases: [symbol].filter(Boolean),
+      symbol,
+      title: symbol ? `${symbol}（${sourceLabel}）` : `${code}（${sourceLabel}）`,
+      cause: `・[${sourceLabel}] ${snippet}`,
+      fix: '1. 直近のドライバ・更新・周辺機器の変更を確認\n2. sfc /scannow とメモリ・ディスク診断を実行'
+    });
+  }
+
+  return items;
+}
+
+async function fetchFromSources(sources) {
+  const collected = [];
+  for (const src of sources) {
+    try {
+      const res = await fetch(src.url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; win-error-kb-trial/1.0)',
+          'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8'
+        }
+      });
+      if (!res.ok) {
+        console.warn(`[${src.sourceLabel}] HTTP ${res.status} (${src.url})`);
+        continue;
+      }
+      const html = await res.text();
+      const plain = htmlToPlainText(html);
+      const parsed = extractCandidatesFromText(plain, src.sourceLabel, src.type || 'stop');
+      console.log(`[${src.sourceLabel}] extracted ${parsed.length} candidates from ${src.url}`);
+      collected.push(...parsed);
+    } catch (err) {
+      console.warn(`[${src.sourceLabel}] fetch failed (${src.url}): ${err.message}`);
+    }
+  }
+  return collected;
+}
+
+function loadLocalRecords() {
+  const list = [...SEED_RECORDS];
+  const files = fs.readdirSync(OUT_DIR)
+    .filter(f => f === 'knowledge.json' || /^kb_(?!auto_)\w+\.json$/.test(f))
+    .sort();
+
+  for (const file of files) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(OUT_DIR, file), 'utf8'));
+      const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : []);
+      list.push(...arr);
+    } catch (err) {
+      console.warn(`Skip invalid local JSON (${file}): ${err.message}`);
+    }
+  }
+  return list;
+}
+
+async function main() {
+  const byKey = new Map();
+
+  const addRecord = (raw, allowOverwrite = false) => {
+    const norm = normalizeRecord(raw);
+    if (!norm) return;
+    const key = `${norm.type}:${norm.code}`;
+    if (!byKey.has(key) || allowOverwrite) {
+      byKey.set(key, norm);
+    }
+  };
+
+  // ローカル/シードを優先して保持し、未登録のみWeb取得から追加
+  for (const item of loadLocalRecords()) addRecord(item, true);
+  for (const item of await fetchFromSources(WEB_SOURCES)) addRecord(item, false);
+
+  const records = Array.from(byKey.values());
   const version = new Date().toISOString().slice(0, 10);
   const files = [];
 
-  // 既存の kb_auto_*.json を掃除
   for (const f of fs.readdirSync(OUT_DIR)) {
     if (/^kb_auto_\d+\.json$/.test(f)) {
       fs.unlinkSync(path.join(OUT_DIR, f));
     }
   }
 
-  for (let i = 0; i < all.length; i += CHUNK_SIZE) {
-    const partIndex = String(Math.floor(i / CHUNK_SIZE) + 1).padStart(2, '0');
-    const fileName = `kb_auto_${partIndex}.json`;
-    const slice = all.slice(i, i + CHUNK_SIZE);
-
+  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+    const part = String(Math.floor(i / CHUNK_SIZE) + 1).padStart(2, '0');
+    const fileName = `kb_auto_${part}.json`;
+    const slice = records.slice(i, i + CHUNK_SIZE);
     fs.writeFileSync(
       path.join(OUT_DIR, fileName),
       JSON.stringify({ version, count: slice.length, records: slice }, null, 2) + '\n',
@@ -174,20 +203,18 @@ function main() {
     files.push(`./${fileName}`);
   }
 
-  const manifest = {
-    version,
-    totalRecords: all.length,
-    generatedAt: new Date().toISOString(),
-    files
-  };
-
   fs.writeFileSync(
     path.join(OUT_DIR, 'kb_manifest.json'),
-    JSON.stringify(manifest, null, 2) + '\n',
+    JSON.stringify({
+      version,
+      totalRecords: records.length,
+      generatedAt: new Date().toISOString(),
+      files
+    }, null, 2) + '\n',
     'utf8'
   );
 
-  console.log(`Generated ${files.length} files (${all.length} records).`);
+  console.log(`Generated ${files.length} files (${records.length} total records).`);
 }
 
 main();
