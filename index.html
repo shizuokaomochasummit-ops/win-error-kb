@@ -178,7 +178,7 @@
 
 <div class="top">
   <h1>Winエラー図鑑 <span class="badge" id="netStatus">OFFLINE READY</span></h1>
-  <button class="btn-sync" onclick="updateKnowledge()">ナレッジ更新</button>
+  <button class="btn-sync" onclick="syncArchive()">ナレッジ更新</button>
 </div>
 
 <input type="text" id="q" placeholder="コード・ID・原因・対策を検索 (例: 0x7E, 41, ドライバ)" oninput="onSearchInput()">
@@ -191,23 +191,23 @@
 
 <div class="meta">
   <span id="cnt">アーカイブ待機中</span>
-  <span id="verInfo">読込中...</span>
+  <span id="verInfo">DB確認中...</span>
 </div>
 <div id="list"></div>
 
 <script>
-// ▼▼ 読み込むJSONファイルをここに追加（分割増やしたら追記） ▼▼
-const KB_FILES = [
-  './knowledge.json'
-];
-// ▲▲ ここまで ▲▲
-
+const MANIFEST_FILE = './kb_manifest.json';
+const FALLBACK_FILES = ['./knowledge.json', './kb_01.json'];
+const DB_NAME = 'WinErrorArchiveDB';
+const DB_VERSION = 1;
+const STORE_RECORDS = 'records';
+const STORE_META = 'meta';
 const PAGE_SIZE = 50;
+
 let KB = [];
 let matched = [];
 let shownCount = PAGE_SIZE;
 let filter = 'all';
-let latestVersion = '-';
 
 function updateNetBadge() {
   const el = document.getElementById('netStatus');
@@ -222,67 +222,164 @@ function updateNetBadge() {
   }
 }
 
-async function fetchAllFiles(bustCache = false) {
-  const merged = [];
-  const versions = [];
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE_RECORDS)) {
+        db.createObjectStore(STORE_RECORDS, { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains(STORE_META)) {
+        db.createObjectStore(STORE_META, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
 
-  for (const file of KB_FILES) {
-    const url = bustCache ? `${file}${file.includes('?') ? '&' : '?'}t=${Date.now()}` : file;
-    const res = await fetch(url, bustCache ? { cache: 'no-store' } : {});
-    if (!res.ok) {
-      throw new Error(`読込失敗: ${file}`);
+function readAllFromDb() {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const db = await openDb();
+      const tx = db.transaction([STORE_RECORDS, STORE_META], 'readonly');
+      const recReq = tx.objectStore(STORE_RECORDS).getAll();
+      const metaReq = tx.objectStore(STORE_META).get('sync_info');
+      tx.oncomplete = () => resolve({
+        records: recReq.result || [],
+        meta: metaReq.result || null
+      });
+      tx.onerror = () => reject(tx.error);
+    } catch (e) {
+      reject(e);
     }
+  });
+}
+
+function writeAllToDb(records, metaObj) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const db = await openDb();
+      const tx = db.transaction([STORE_RECORDS, STORE_META], 'readwrite');
+      const recStore = tx.objectStore(STORE_RECORDS);
+      const metaStore = tx.objectStore(STORE_META);
+      recStore.clear();
+      for (const item of records) {
+        recStore.add(item);
+      }
+      metaStore.put({ key: 'sync_info', ...metaObj });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+async function fetchManifestAndParts(bustCache = false) {
+  const qs = bustCache ? `?t=${Date.now()}` : '';
+  const opts = bustCache ? { cache: 'no-store' } : {};
+  let fileList = FALLBACK_FILES;
+  let version = '-';
+
+  try {
+    const mRes = await fetch(`${MANIFEST_FILE}${qs}`, opts);
+    if (mRes.ok) {
+      const manifest = await mRes.json();
+      if (Array.isArray(manifest.files) && manifest.files.length > 0) {
+        fileList = manifest.files;
+      }
+      if (manifest.version) {
+        version = manifest.version;
+      }
+    }
+  } catch {
+    // マニフェスト未生成時はフォールバックファイルを使用
+  }
+
+  const allRecords = [];
+  for (const file of fileList) {
+    const url = `${file}${file.includes('?') ? '&' : '?'}${bustCache ? `t=${Date.now()}` : ''}`;
+    const res = await fetch(url, opts);
+    if (!res.ok) continue;
     const data = await res.json();
-    if (data.version) versions.push(data.version);
     if (Array.isArray(data.records)) {
-      merged.push(...data.records);
+      allRecords.push(...data.records);
     } else if (Array.isArray(data)) {
-      merged.push(...data);
+      allRecords.push(...data);
     }
   }
 
   return {
-    records: merged,
-    version: versions.length ? versions[versions.length - 1] : '-'
+    records: allRecords,
+    files: fileList,
+    version,
+    updatedAt: new Date().toISOString()
   };
 }
 
-async function loadInitialKnowledge() {
+async function initApp() {
   try {
-    const result = await fetchAllFiles(false);
-    KB = result.records;
-    latestVersion = result.version;
-    document.getElementById('verInfo').textContent = `Ver: ${latestVersion} (${KB.length}件保持)`;
-    render();
-  } catch (e) {
-    document.getElementById('verInfo').textContent = 'キャッシュ読込エラー';
-    render();
+    const localData = await readAllFromDb();
+    if (localData.records.length > 0) {
+      KB = localData.records;
+      const ver = localData.meta?.version || '-';
+      document.getElementById('verInfo').textContent = `DB: ${KB.length}件 (${ver})`;
+      render();
+      return;
+    }
+  } catch {}
+
+  try {
+    const fetched = await fetchManifestAndParts(false);
+    if (fetched.records.length > 0) {
+      KB = fetched.records;
+      await writeAllToDb(fetched.records, {
+        version: fetched.version,
+        updatedAt: fetched.updatedAt
+      });
+      document.getElementById('verInfo').textContent = `DB: ${KB.length}件 (${fetched.version})`;
+    } else {
+      document.getElementById('verInfo').textContent = 'データ未生成（Actions実行後に更新）';
+    }
+  } catch {
+    document.getElementById('verInfo').textContent = '未同期（オンラインで更新）';
   }
+  render();
 }
 
-async function updateKnowledge() {
+async function syncArchive() {
   if (!navigator.onLine) {
-    alert('現在オフラインです。ネット接続時に「ナレッジ更新」を押してください。');
+    alert('オフラインのため更新できません。ネット接続時に押してください。');
     return;
   }
   const btn = document.querySelector('.btn-sync');
-  btn.textContent = '更新中...';
+  btn.textContent = '取込中...';
   try {
-    const result = await fetchAllFiles(true);
-    KB = result.records;
-    latestVersion = result.version;
-    document.getElementById('verInfo').textContent = `Ver: ${latestVersion} (${KB.length}件保持)`;
+    const fetched = await fetchManifestAndParts(true);
+    if (fetched.records.length === 0) {
+      alert('取得できるナレッジJSONがまだありません。GitHub Actionsの実行結果を確認してください。');
+      return;
+    }
+    await writeAllToDb(fetched.records, {
+      version: fetched.version,
+      updatedAt: fetched.updatedAt
+    });
+    KB = fetched.records;
 
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({
         type: 'REFRESH_CACHE',
-        files: ['./index.html', ...KB_FILES]
+        files: ['./index.html', MANIFEST_FILE, ...fetched.files]
       });
     }
+
+    document.getElementById('verInfo').textContent = `DB: ${KB.length}件 (${fetched.version})`;
     render();
-    alert(`ナレッジを更新しました（${KB.length}件 / Ver: ${latestVersion}）`);
-  } catch (e) {
-    alert('更新に失敗しました。JSONの書式やファイル名を確認してください。');
+    alert(`最新アーカイブを取り込みました（${KB.length}件 / ${fetched.version}）`);
+  } catch {
+    alert('取り込みに失敗しました。GitHub Pagesの公開状態とJSON書式を確認してください。');
   } finally {
     btn.textContent = 'ナレッジ更新';
   }
@@ -311,14 +408,13 @@ function render() {
   const listEl = document.getElementById('list');
   const cntEl = document.getElementById('cnt');
 
-  // 検索語が空のときはアーカイブを表示しない
   if (!q) {
     matched = [];
     cntEl.textContent = '検索語未入力（非表示）';
     listEl.innerHTML = `
       <div class="hint">
         Stopコード・イベントID・原因や対策のキーワードを入力すると<br>
-        オフラインアーカイブから絞り込み結果を表示します。
+        端末DBから絞り込み結果を表示します。
       </div>
     `;
     return;
@@ -379,7 +475,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js');
 }
 updateNetBadge();
-loadInitialKnowledge();
+initApp();
 </script>
 </body>
 </html>
